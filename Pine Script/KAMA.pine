@@ -1,0 +1,53 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © dayyantipu
+
+//@version=6
+plot(close)
+//@version=6
+//@version=6
+indicator("KAMA + Price Density Filter", overlay=true)
+
+// --- Inputs ---
+erLength   = input.int(10, "ER / PD Length", minval=2)
+fastLen    = input.int(64, "Fast EMA Length", minval=1)
+slowLen    = input.int(256, "Slow EMA Length", minval=2)
+usePdInKama = input.bool(false, "Replace ER with Inverted Price Density inside KAMA?")
+
+// Price Density Chop Filter
+showChopBg = input.bool(true, "Highlight High Noise (Price Density Chop)")
+pdThresh   = input.float(3.0, "Price Density Chop Threshold (higher = noisier)", minval=1.0, step=0.25)
+
+// --- 1. Efficiency Ratio (ER) ---
+change     = math.abs(close - close[erLength])
+volatility = math.sum(math.abs(close - close[1]), erLength)
+er         = volatility != 0 ? change / volatility : 0.0
+
+// --- 2. Price Density (PD) ---
+// PD = Sum of individual bar ranges / Total window High-Low range
+sumRanges   = math.sum(high - low, erLength)
+totalRange  = ta.highest(high, erLength) - ta.lowest(low, erLength)
+priceDensity = totalRange != 0 ? sumRanges / totalRange : 1.0
+
+// Inverted PD maps [1 .. infinity) into (0 .. 1] so it fits KAMA's formula
+invPd = priceDensity >= 1.0 ? 1.0 / priceDensity : 1.0
+
+// --- 3. KAMA Calculation ---
+metric = usePdInKama ? invPd : er
+
+fastSC = 2.0 / (fastLen + 1.0)
+slowSC = 2.0 / (slowLen + 1.0)
+sc     = math.pow(metric * (fastSC - slowSC) + slowSC, 2)
+
+var float kama = na
+kama := na(kama[1]) ? close : kama[1] + sc * (close - kama[1])
+
+// --- 4. Regime & Visuals ---
+isChoppy = priceDensity >= pdThresh
+kamaColor = isChoppy ? color.gray : (close > kama ? color.teal : color.red)
+
+plot(kama, title="KAMA", color=kamaColor, linewidth=2)
+bgcolor(showChopBg and isChoppy ? color.new(color.orange, 90) : na, title="PD Chop Zone")
+
+// Data Window readouts (clean way to inspect values without cluttering the chart)
+plot(er, title="ER (0=Chop, 1=Trend)", display=display.data_window)
+plot(priceDensity, title="Price Density (1=Trend, High=Chop)", display=display.data_window)
